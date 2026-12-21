@@ -6,28 +6,13 @@ export const EGA = [
   '#555555', '#5555ff', '#55ff55', '#55ffff', '#ff5555', '#ff55ff', '#ffff55', '#ffffff'
 ];
 
-// 16 snake colour schemes (sampled from BODYALL.BLO rows): [main, secondary, dark]
-export const SNAKE_COLORS = [
-  ['#ff5555', '#ffffff', '#aa0000'],
-  ['#55ffff', '#55ff55', '#00aaaa'],
-  ['#aaaaaa', '#555555', '#ffffff'],
-  ['#aa00aa', '#aa0000', '#aaaaaa'],
-  ['#00aaaa', '#00aa00', '#55ffff'],
-  ['#5555ff', '#00aaaa', '#ffffff'],
-  ['#aa00aa', '#aa0000', '#5555ff'],
-  ['#555555', '#5555ff', '#aaaaaa'],
-  ['#aa00aa', '#5555ff', '#55ffff'],
-  ['#55ffff', '#55ff55', '#ffffff'],
-  ['#ff55ff', '#ffff55', '#ff5555'],
-  ['#aa5500', '#5555ff', '#ffff55'],
-  ['#00aaaa', '#aaaaaa', '#00aa00'],
-  ['#55ff55', '#555555', '#00aaaa'],
-  ['#00aa00', '#55ff55', '#aa5500'],
-  ['#aa0000', '#00aaaa', '#00aa00'],
-];
+import { text as gfxText, wrapText as gfxWrap, paletteOf, COLOR_COUNT } from './gfx.js';
+
+// 20 original snake colour schemes (from BODYALL.BLO rows 1..20): [main, secondary, dark]
+export const SNAKE_COLORS = Array.from({ length: COLOR_COUNT }, (_, i) => paletteOf(i));
 export const BORDER_COLORS = ['#ffff55', '#ff55ff', '#55ffff', '#55ff55', '#ff5555'];
 export const LEVEL_NAMES = ['НОВИЧОК', 'ЛЮБИТЕЛЬ', 'ПРОФЕССИОНАЛ'];
-export const COLOR_NAMES = ['красный', 'циан', 'серый', 'пурпурный', 'бирюзовый', 'синий', 'фиолетовый', 'сине-серый', 'лиловый', 'аква', 'розовый', 'коричневый', 'морской', 'салатовый', 'зелёный', 'тёмно-красный'];
+export const COLOR_NAMES = ['белый-красный', 'серо-красный', 'бирюза', 'серый', 'красно-синий', 'бирюзово-серый', 'сине-бирюзовый', 'сине-серый', 'красно-бирюзовый', 'серо-синий', 'сине-красный', 'бирюзовый', 'бирюзово-розовый', 'сине-жёлтый', 'коричневый', 'бирюзово-серый', 'бирюзово-синий', 'серо-синий', 'оранжево-бирюзовый', 'красно-бирюзовый'];
 
 export function snakeColors(color) {
   return SNAKE_COLORS[((color | 0) % 16 + 16) % 16];
@@ -71,37 +56,16 @@ export function drawImg(ctx, name, x, y, w, h) {
   else ctx.drawImage(im, Math.round(x), Math.round(y), Math.round(w), Math.round(h));
 }
 
+// Text is drawn with the original 8x8 bitmap fonts extracted from SHRIFT/RSHRIF.
+// size >= 15 -> 2x scaled font 1; size < 9 -> font 2 (thin); otherwise font 1 (bold white+shadow).
 export function txt(ctx, s, x, y, color = '#ffffff', size = 10, align = 'left', outline = true) {
-  ctx.save();
-  ctx.font = `bold ${size}px "Courier New", Consolas, "Lucida Console", monospace`;
-  ctx.textAlign = align;
-  ctx.textBaseline = 'top';
-  if (outline) {
-    ctx.fillStyle = '#000000';
-    ctx.fillText(s, x + 1, y + 1);
-  }
-  ctx.fillStyle = color;
-  ctx.fillText(s, x, y);
-  ctx.restore();
+  const scale = size >= 15 ? 2 : 1;
+  const font = size < 9 ? 2 : 1;
+  return gfxText(ctx, s, x, y, { font, color, shadow: outline ? '#000000' : null, scale, align });
 }
 
 export function wrapText(ctx, s, maxWidth, size = 10) {
-  ctx.save();
-  ctx.font = `bold ${size}px "Courier New", Consolas, monospace`;
-  const out = [];
-  for (const para of String(s).split('\n')) {
-    if (!para.trim()) { out.push(''); continue; }
-    const words = para.split(/\s+/);
-    let line = '';
-    for (const w of words) {
-      const t = line ? line + ' ' + w : w;
-      if (ctx.measureText(t).width > maxWidth && line) { out.push(line); line = w; }
-      else line = t;
-    }
-    if (line) out.push(line);
-  }
-  ctx.restore();
-  return out;
+  return gfxWrap(s, maxWidth, size >= 15 ? 2 : 1);
 }
 
 export function rect(ctx, x, y, w, h, fill, stroke, lw = 1) {
