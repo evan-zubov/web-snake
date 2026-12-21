@@ -1,0 +1,94 @@
+* { box-sizing: border-box; }
+html, body {
+  margin: 0; padding: 0; height: 100%;
+  background: #050510;
+  color: #ffff55;
+  font-family: "Courier New", Consolas, "Lucida Console", monospace;
+  overflow: hidden;
+}
+body { display: flex; flex-direction: column; align-items: center; justify-content: center; }
+#stage {
+  position: relative;
+  width: min(100vw, calc((100vh - 30px) * 640 / 350));
+  aspect-ratio: 640 / 350;
+  max-width: 1280px;
+  box-shadow: 0 0 0 2px #00aaaa, 0 0 30px rgba(0, 170, 170, .35);
+  background: #000;
+  user-select: none;
+}
+#screen {
+  width: 100%; height: 100%; display: block;
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+  cursor: default;
+}
+#hint {
+  height: 22px; line-height: 22px; font-size: 12px; color: #55ffff; opacity: .75;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100vw; padding: 0 8px;
+}
+
+/* ---- modal dialogs ---- */
+#dialog {
+  position: absolute; inset: 0; display: none;
+  align-items: center; justify-content: center;
+  background: rgba(0, 0, 40, .72);
+  z-index: 20;
+}
+#dialog.open { display: flex; }
+.dlg-box {
+  min-width: 280px; max-width: 82%;
+  background: #000070;
+  border: 3px solid #ffff55;
+  box-shadow: 6px 6px 0 #000000, inset 0 0 0 2px #0000aa;
+  padding: 14px 16px 12px;
+  color: #ffffff;
+  font-size: 14px;
+}
+.dlg-title {
+  color: #ffff55; font-weight: bold; font-size: 16px; margin-bottom: 8px; text-align: center;
+  text-shadow: 1px 1px 0 #000;
+}
+.dlg-text { margin-bottom: 10px; line-height: 1.35; font-size: 13px; color: #55ffff; }
+.dlg-field { display: flex; align-items: center; gap: 8px; margin: 6px 0; font-size: 13px; }
+.dlg-field span { flex: 0 0 110px; color: #ffff55; }
+.dlg-field input {
+  flex: 1; min-width: 0; background: #000030; color: #ffffff;
+  border: 2px solid #00aaaa; padding: 4px 6px; font: inherit; font-size: 14px; outline: none;
+}
+.dlg-field input:focus { border-color: #ffff55; }
+.dlg-row { display: flex; gap: 10px; justify-content: center; margin-top: 12px; flex-wrap: wrap; }
+.dlg-btn {
+  background: #00aaaa; color: #000030; border: 2px solid #ffffff;
+  font: inherit; font-weight: bold; font-size: 13px; padding: 5px 12px; cursor: pointer;
+  box-shadow: 2px 2px 0 #000;
+}
+.dlg-btn:hover { background: #55ffff; }
+.dlg-btn.primary { background: #ffff55; }
+.dlg-btn.primary:hover { background: #ffffff; }
+.dlg-note { font-size: 11px; color: #aaaaaa; margin-top: 6px; line-height: 1.3; }
+
+/* ---- passport overlay ---- */
+#overlay {
+  position: absolute; inset: 0; display: none; z-index: 15;
+  background: rgba(0, 0, 50, .86);
+  align-items: center; justify-content: center;
+}
+#overlay.open { display: flex; }
+.pp-panel {
+  width: 92%; max-width: 620px; background: #000060;
+  border: 3px solid #ffff55; box-shadow: 6px 6px 0 #000;
+  padding: 10px 12px; color: #fff; font-size: 13px;
+}
+.pp-head { display: flex; gap: 10px; align-items: flex-start; }
+.pp-art { width: 300px; height: 173px; image-rendering: pixelated; border: 2px solid #00aaaa; flex: 0 0 auto; }
+.pp-stats { flex: 1; min-width: 0; font-size: 12px; line-height: 1.45; }
+.pp-stats b { color: #ffff55; }
+.pp-stats .val { color: #55ffff; }
+.pp-grid { display: grid; grid-template-columns: 70px 1fr; gap: 4px 8px; margin-top: 8px; align-items: center; }
+.pp-grid label { color: #ffff55; font-size: 12px; }
+.pp-grid input, .pp-grid textarea {
+  background: #000030; color: #fff; border: 2px solid #00aaaa; padding: 3px 5px;
+  font: inherit; font-size: 13px; outline: none; width: 100%; resize: none;
+}
+.pp-grid input:focus, .pp-grid textarea:focus { border-color: #ffff55; }
+.pp-row { display: flex; gap: 10px; justify-content: center; margin-top: 8px; }

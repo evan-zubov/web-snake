@@ -1,0 +1,15 @@
+{
+  "name": "snake-battle-html5",
+  "version": "1.0.0",
+  "private": true,
+  "description": "HTML5-порт игры «Змеиный бой» (Snake Battle, GAMOS 1992–1995) по декомпилированному SNAKE.EXE",
+  "type": "module",
+  "scripts": {
+    "start": "node server.mjs",
+    "dev": "node server.mjs",
+    "test": "node web/tests/test_engine.mjs && node web/tests/test_snk.mjs"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}
