@@ -25,7 +25,7 @@ function check(b) {
   }
   return null;
 }
-const sets = [['REMBO', 'CHORUS', 'ANTONY', 'JOKER'], ['PAU1', 'PAU2', 'PAU3', 'PAU4'], ['HANTER', 'IGOR_I', 'SS-20', 'SUCKER'], ['OLEG', 'TEST', 'TRENTY', 'REMBO']];
+const sets = [['REMBO', 'CHORUS', 'ANTONY', 'JOKER'], ['PAU1', 'PAU2', 'PAU3', 'PAU4'], ['HANTER', 'IGOR_I', 'SS-20', 'SUCKER'], ['ASTRA', 'TEST', 'TRENTY', 'REMBO']];
 let bites = 0, kills = 0, rounds = 0, wins = {};
 for (let t = 0; t < 120; t++) {
   const ids = sets[t % 4];
