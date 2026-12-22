@@ -17,6 +17,8 @@ const dialogRoot = document.getElementById('dialog');
 UI.initDialogs(dialogRoot);
 
 const STORE_KEY = 'snakebattle.v1';
+// bump when the default working stack changes: old saves get the new default set once
+const DEFAULTS_VERSION = 2;
 // default working stack (4 selected snakes): ASTRA, DIPSIK, REMBO and an empty slot
 const DEFAULT_SLOTS = ['ASTRA', 'DIPSIK', 'REMBO', null];
 
@@ -91,7 +93,7 @@ function saveState() {
     }
     const data = {
       snakes: cleanSnakes, order: app.order, slots: app.slots, workSlot: app.workSlot,
-      bankScroll: app.bankScroll, soundOn: app.soundOn,
+      bankScroll: app.bankScroll, soundOn: app.soundOn, defaultsVersion: DEFAULTS_VERSION,
     };
     localStorage.setItem(STORE_KEY, JSON.stringify(data));
   } catch (e) { console.warn('save failed', e); }
@@ -140,17 +142,19 @@ async function main() {
     if (!s.cards || !s.cards.length) s.cards = [makeEmptyCard(0)];
     syncSnake(s);
   }
-  if (Array.isArray(local.slots) && local.slots.length === 4) {
+  // older saves (before DEFAULTS_VERSION) are reset once to the default working stack
+  const useDefaults = local.defaultsVersion !== DEFAULTS_VERSION;
+  if (!useDefaults && Array.isArray(local.slots) && local.slots.length === 4) {
     app.slots = local.slots.map(id => (id && app.snakes[id]) ? id : null);
-    // old saves with an empty stack fall back to the default set
-    if (!app.slots.some(Boolean)) app.slots = DEFAULT_SLOTS.map(id => (id && app.snakes[id]) ? id : null);
+    app.workSlot = (local.workSlot | 0); if (app.workSlot < 0 || app.workSlot > 3) app.workSlot = 0;
+    if (!app.slots[app.workSlot] && app.slots.some(Boolean)) app.workSlot = app.slots.findIndex(Boolean);
   } else {
     app.slots = DEFAULT_SLOTS.map(id => (id && app.snakes[id]) ? id : null);
+    app.workSlot = 0;
   }
-  app.workSlot = (local.workSlot | 0); if (app.workSlot < 0 || app.workSlot > 3) app.workSlot = 0;
-  if (!app.slots[app.workSlot] && app.slots.some(Boolean)) app.workSlot = app.slots.findIndex(Boolean);
   app.bankScroll = local.bankScroll | 0;
   app.soundOn = local.soundOn !== false;
+  if (useDefaults) saveState();
 
   fileInput = document.createElement('input');
   fileInput.type = 'file'; fileInput.accept = '.snk,.SNK'; fileInput.style.display = 'none';
