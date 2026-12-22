@@ -194,7 +194,8 @@ export function chooseMove(state, field, W, H, rng) {
       const A = matchCard(win, cards[ci].ori[ori]);
       const B = matchCard(win, cards[ci].flip[ori]);
       let best, variant;
-      if (cmpMatch(B, A) === 0) { best = B; variant = 1; } else { best = A; variant = 0; }
+      // original 0x86cc: cmpMatch(A, B) == 0 (A < B) -> take the flipped variant B (better), else A
+      if (cmpMatch(A, B) === 0) { best = B; variant = 1; } else { best = A; variant = 0; }
       vf[ori] = variant;
       const res = cmpMatch(best, curBest);
       if (res === 0) {
