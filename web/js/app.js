@@ -254,7 +254,7 @@ function onKeyDown(e) {
     return;
   }
   if (screen === 'editor') {
-    if (k === 'Escape') { edSave(); screen = 'menu'; beep(440, 0.05); }
+    if (k === 'Escape') { edExit(); }
     else if (k === 'Tab') { e.preventDefault(); edCycleMode(); }
     else if (k === 'Enter') { edSave(); beep(660, 0.05); }
     return;
@@ -284,6 +284,7 @@ function onKeyDown(e) {
 // ============================== DRAW DISPATCH ==============================
 function draw() {
   ctx.clearRect(0, 0, W, H);
+  canvas.style.cursor = (screen === 'editor') ? 'none' : 'default';
   switch (screen) {
     case 'title': drawTitle(); break;
     case 'menu': drawMenu(); break;
@@ -723,222 +724,341 @@ function onColorClick(x, y) {
 }
 
 // ============================== EDITOR ==============================
-// 9 card slots (3x3), each an original OPNCARD.BLO frame (131x90, 7x7 cells of 18x12 pitch)
-const CARD_X0 = 24, CARD_Y0 = 26, CARD_DX = 145, CARD_DY = 104, CARD_W = 131, CARD_H = 90;
-const CARD_RECTS = Array.from({ length: 9 }, (_, i) => [CARD_X0 + (i % 3) * CARD_DX, CARD_Y0 + Math.floor(i / 3) * CARD_DY, CARD_W, CARD_H]);
-const SYMBOL_BTN = [];
-for (let i = 0; i < 9; i++) SYMBOL_BTN.push([476 + (i % 3) * 52, 52 + Math.floor(i / 3) * 30, 50, 28]);
-const SYMBOL_LABELS = ['ПУСТО', 'СТЕНА', 'ЯБЛОКО', 'ХВ.ВР.', 'ХВ.СВ.', 'ТЕЛ.ВР', 'ТЕЛ.СВ', 'ГОЛ.ВР', 'ГОЛ.СВ'];
-const COLOR_BTN = [0, 1, 2, 3, 4].map(i => [476 + i * 31, 157, 30, 30]);
-const EXCEPT_BTN = [476, 191, 74, 18];
-const BORDER_BTN = [0, 1, 2, 3, 4].map(i => [557 + i * 15, 191, 14, 18]);
-const MODE_BTN = [[476, 222, 50, 20], [528, 222, 50, 20], [580, 222, 50, 20]];
-const ED_SAVE_BTN = [476, 244, 156, 20];
-const ED_EXIT_BTN = [476, 266, 156, 20];
-const ED_CLEAR_BTN = [476, 288, 156, 20];
-const ED_MODES = ['edit', 'insert', 'delete'];
-const ED_MODE_LABELS = ['ПРАВКА', 'ВСТАВ.', 'УДАЛ.'];
+// Original editor screen reconstructed from SNAKE.EXE (0xa6c9..0xb1d3):
+//  - 9 card slots (3x3) of 126x84 at (29,22)..(309,218) on a brown table (22,14)-(442,309)
+//  - existing cards are open (OPNCARD.BLO + 7x7 cells), empty slots are closed GAMOS cards (RCLSCARD.BLO + digit 1-9)
+//  - right panel (light gray, 468..636) with 12 buttons (PANEL1.BLO 154x23 at x=477, y=11+25*i) and an exit key
+//  - element/border colours are the original EGA colours 0,2,9,7,4 (black, green, light blue, light gray, red)
+//  - cell icons come from PICT-C.BLO (template 0xcc1), element fill colour from table 0xbe5
+const ED_CARD_POS = [
+  [29, 22], [169, 22], [309, 22],
+  [29, 120], [169, 120], [309, 120],
+  [29, 218], [169, 218], [309, 218],
+];
+const ED_CARD_W = 126, ED_CARD_H = 84;
+const ED_COLORS = ['#000000', '#00aa00', '#5555ff', '#aaaaaa', '#aa0000']; // EGA 0, 2, 9, 7, 4
+const ED_T3 = [1, 0, 0, 1, 1];
+const ED_TEMPLATE = [13, 6, 0, 3, 2, 5, 4, 1, 0, 8]; // expected 0..9 -> PICT-C icon index
+const ED_X_ICON = 9;      // "КРОМЕ" overlay icon (PICT-C)
+const ED_SYMBOLS = [8, 7, 6, 5, 4, 3, 1, 0]; // symbol of each of the 8 palette keys (table 0xc9f)
+const ED_SYM_LABELS = ['СВОЯ ГОЛОВА', 'ГОЛОВА ВРАГА', 'СВОЁ ТЕЛО', 'ТЕЛО ВРАГА', 'СВОЙ ХВОСТ', 'ХВОСТ ВРАГА', 'СТЕНА', 'ПУСТО'];
+const ED_BTN_X = 477, ED_BTN_Y0 = 11, ED_BTN_PITCH = 25;
+const ED_MODE_ICON = { 0: 15, 1: 14, 2: 13 };        // 0 = insert (grid), 1 = delete (crossed box), 2 = edit (asterisk)
+const ED_MODE_LABEL = { 0: 'ВСТАВИТЬ КАРТУ', 1: 'УДАЛИТЬ КАРТУ', 2: 'РЕДАКТИРОВАТЬ' };
+const ED_EXIT_RECT = [477, 311, 155, 24];
 let ed = null;
+
+// PICT-C.BLO icons (16x10 cells at x=icon*18+1, y=1; EGA colour 10 is transparent)
+const pictcCache = new Map();
+function pictcCanvas(icon) {
+  let c = pictcCache.get(icon);
+  if (c) return c;
+  c = document.createElement('canvas'); c.width = 16; c.height = 10;
+  const g = c.getContext('2d');
+  const im = IMG['pict-c'];
+  if (im) {
+    g.drawImage(im, icon * 18 + 1, 1, 16, 10, 0, 0, 16, 10);
+    try {
+      const id = g.getImageData(0, 0, 16, 10); const d = id.data;
+      for (let i = 0; i < d.length; i += 4) {
+        if (d[i] === 85 && d[i + 1] === 255 && d[i + 2] === 85) d[i + 3] = 0;
+      }
+      g.putImageData(id, 0, 0);
+    } catch (e) { /* ignore */ }
+  }
+  pictcCache.set(icon, c);
+  return c;
+}
+function drawPictC(icon, x, y) {
+  if (icon == null || icon < 0 || icon > 14) return;
+  ctx.drawImage(pictcCanvas(icon), Math.round(x), Math.round(y));
+}
+
+// KURSOR.BLO mouse pointer (26x21), green (EGA 10) keyed out
+let kursorCanvas = null;
+function getKursor() {
+  if (kursorCanvas) return kursorCanvas;
+  const c = document.createElement('canvas'); c.width = 26; c.height = 21;
+  const g = c.getContext('2d'); const im = IMG['kursor'];
+  if (im) {
+    g.drawImage(im, 0, 0, 26, 21, 0, 0, 26, 21);
+    try {
+      const id = g.getImageData(0, 0, 26, 21); const d = id.data;
+      for (let i = 0; i < d.length; i += 4) {
+        if (d[i] === 85 && d[i + 1] === 255 && d[i + 2] === 85) d[i + 3] = 0;
+      }
+      g.putImageData(id, 0, 0);
+    } catch (e) { /* ignore */ }
+  }
+  kursorCanvas = c; return c;
+}
 
 function openEditor(snake) {
   ed = {
-    snake, level: snake.level | 0, cards: snake.cards.map(cloneCard), sel: 0, mode: 'edit',
-    brush: { e: 3, f: 0, x: 9 }, msg: '',
+    snake, level: snake.level | 0, cards: snake.cards.map(cloneCard),
+    mode: 2, // 2 = edit, 0 = insert, 1 = delete (original [0x34ed], initial value 2)
+    brush: { e: 3, f: 0, x: 0xff },
+    colOr: 2, colAnd: 3,
+    msg: '',
   };
   if (!ed.cards.length) ed.cards.push(makeEmptyCard(0));
-  if (ed.level < 2) ed.cards.forEach(c => { c.border = ed.level === 0 ? 0 : c.border; });
+  if (ed.level < 2) ed.cards.forEach(c => {
+    c.border = ed.level === 0 ? 3 : (ED_T3[c.border & 7] === 1 ? c.border : 3);
+    c.cells[c.headRow * 7 + c.headCol][0] = c.border;
+  });
   screen = 'editor';
 }
 function edSave() {
   if (!ed) return;
   const s = ed.snake;
   s.cards = ed.cards.map(cloneCard); s.level = ed.level; syncSnake(s); saveState();
-  ed.msg = 'СОХРАНЕНО В БАНК';
 }
-function edCycleMode() { ed.mode = ED_MODES[(ED_MODES.indexOf(ed.mode) + 1) % 3]; ed.msg = ''; beep(520, 0.05); }
+function edExit() { edSave(); ed = null; screen = 'menu'; beep(440, 0.05); }
+function edCycleMode() {
+  if (!ed) return;
+  let m = ed.mode;
+  for (let k = 0; k < 3; k++) {
+    m = (m + 1) % 3;                 // 2 (edit) -> 0 (insert) -> 1 (delete) -> 2 (edit)
+    if (m === 0 && ed.cards.length >= 9) continue; // no insert when 9 cards already
+    break;
+  }
+  ed.mode = m; ed.msg = ''; edSave(); beep(520, 0.05);
+}
 
-function drawCardCell(cell, x, y, isHead) {
-  // x,y = interior origin (17x11 cell), icon is 16x12 drawn at x+1
-  if (cell[2] !== 9) {
-    drawPict15(EXPECTED_ICON[cell[2]], x + 1, y);
-    const info = ELEM_INFO[cell[0]] || ELEM_INFO[3];
-    ctx.fillStyle = info.color;
-    if (info.kind === 'OR') {
-      ctx.beginPath(); ctx.arc(x + 14, y + 8, 2.6, 0, Math.PI * 2); ctx.fill();
-      ctx.strokeStyle = '#000000'; ctx.lineWidth = 1; ctx.stroke();
+// --- drawing ---------------------------------------------------------------
+function drawEdCard(i) {
+  const [x, y] = ED_CARD_POS[i];
+  const card = ed.cards[i];
+  if (!card) return;
+  UI.drawImg(ctx, 'opncard', x - 2, y - 2);
+  // frame: 3px top line and 2px side lines in the border colour (original 0xa3b6)
+  const bc = ED_COLORS[card.border & 7] || ED_COLORS[0];
+  ctx.fillStyle = bc;
+  ctx.fillRect(x - 1, y - 1, 129, 3);
+  ctx.fillRect(x - 1, y - 1, 2, 86);
+  ctx.fillRect(x + 126, y - 1, 2, 86);
+  // 7x7 cells: interior 16x10 at (x+1+18c, y+1+12r)
+  for (let r = 0; r < 7; r++) for (let c = 0; c < 7; c++) {
+    const cell = card.cells[r * 7 + c];
+    const px = x + 1 + c * 18, py = y + 1 + r * 12;
+    if (cell[2] !== 9) {
+      ctx.fillStyle = ED_COLORS[cell[0]] || ED_COLORS[3];
+      ctx.fillRect(px, py, 16, 10);
+      drawPictC(ED_TEMPLATE[cell[2]], px, py);
+      if (cell[1] & 1) drawPictC(ED_X_ICON, px, py);
     } else {
-      ctx.fillRect(x + 11, y + 6, 5, 5);
-      ctx.strokeStyle = '#000000'; ctx.strokeRect(x + 11.5, y + 6.5, 4, 4);
+      drawPictC(8, px, py); // magenta dotted "empty cell" icon
     }
   }
-  if (cell[1] & 1) {
-    ctx.strokeStyle = '#ff5555'; ctx.lineWidth = 2;
-    ctx.beginPath(); ctx.moveTo(x + 2, y + 1); ctx.lineTo(x + 15, y + 10); ctx.moveTo(x + 15, y + 1); ctx.lineTo(x + 2, y + 10); ctx.stroke();
+}
+
+function drawEdKey(x, y, down) {
+  UI.drawImg(ctx, down ? 'keydown' : 'keyup', x + 5, y + 3);
+}
+
+function drawEdButton(i) {
+  const x = ED_BTN_X, y = ED_BTN_Y0 + ED_BTN_PITCH * i;
+  UI.drawImg(ctx, 'panel1', x, y);
+  const hov = UI.inRect(mouse.x, mouse.y, [x, y, 154, 23]);
+  if (i < 8) {
+    const sym = ED_SYMBOLS[i];
+    drawEdKey(x, y, ed.brush.x === sym);
+    drawPict15(i, x + 7, y + 5);
+    GFX.text(ctx, ED_SYM_LABELS[i], x + 38, y + 8, { font: 1, color: '#0000aa', shadow: null, maxChars: 14 });
+  } else if (i === 8) { // КРОМЕ
+    if (ed.level < 1) {
+      UI.drawImg(ctx, 'novice', x + 7, y + 5);
+      GFX.text(ctx, 'НЕДОСТУПНО', x + 38, y + 8, { font: 1, color: '#555555', shadow: null });
+    } else {
+      drawEdKey(x, y, ed.brush.f === 1);
+      drawPict15(8, x + 7, y + 5);
+      GFX.text(ctx, 'КРОМЕ', x + 38, y + 8, { font: 1, color: ed.brush.f === 1 ? '#aa0000' : '#0000aa', shadow: null });
+    }
+  } else if (i === 9) { // ИЛИ-ЦВЕТ
+    if (ed.level < 1) {
+      UI.drawImg(ctx, 'novice', x + 7, y + 5);
+      GFX.text(ctx, 'НЕДОСТУПНО', x + 38, y + 8, { font: 1, color: '#555555', shadow: null });
+    } else {
+      const isOr = ED_T3[ed.brush.e] === 0;
+      drawEdKey(x, y, isOr);
+      UI.rect(ctx, x + 9, y + 7, 12, 8, ED_COLORS[ed.colOr], '#000000', 1);
+      GFX.text(ctx, 'ИЛИ-ЦВЕТ', x + 38, y + 8, { font: 1, color: '#0000aa', shadow: null });
+    }
+  } else if (i === 10) { // И-ЦВЕТ
+    if (ed.level < 2) {
+      UI.drawImg(ctx, ed.level === 1 ? 'advanced' : 'novice', x + 7, y + 5);
+      GFX.text(ctx, 'НЕДОСТУПНО', x + 38, y + 8, { font: 1, color: '#555555', shadow: null });
+    } else {
+      const isAnd = ED_T3[ed.brush.e] === 1;
+      drawEdKey(x, y, isAnd);
+      UI.rect(ctx, x + 9, y + 7, 12, 8, ED_COLORS[ed.colAnd], '#000000', 1);
+      GFX.text(ctx, 'И-ЦВЕТ', x + 38, y + 8, { font: 1, color: '#0000aa', shadow: null });
+    }
+  } else if (i === 11) { // mode key
+    drawEdKey(x, y, true);
+    drawPict15(ED_MODE_ICON[ed.mode], x + 7, y + 5);
+    GFX.text(ctx, ED_MODE_LABEL[ed.mode], x + 38, y + 8, { font: 1, color: '#0000aa', shadow: null, maxChars: 14 });
   }
-  if (isHead) { ctx.strokeStyle = '#ffff55'; ctx.lineWidth = 1; ctx.strokeRect(x + 0.5, y + 0.5, 16, 10); }
+  if (hov) { ctx.strokeStyle = 'rgba(255,255,255,0.75)'; ctx.lineWidth = 1; ctx.strokeRect(x + 0.5, y + 0.5, 153, 22); }
 }
 
 function drawEditor() {
-  UI.drawImg(ctx, 'plan3', 0, 0);
-  // darken the left part slightly to separate cards from the battle background
-  UI.rect(ctx, 0, 0, 468, H, 'rgba(0,0,32,0.55)', null);
+  if (!ed) { screen = 'menu'; return; }
+  // background: dark blue margins, brown card table, light gray control panel (original fills 0xa6c9 / 0xb1af)
+  ctx.fillStyle = '#000060'; ctx.fillRect(0, 0, W, H);
+  UI.rect(ctx, 22, 14, 421, 296, '#aa5500', null);
+  UI.rect(ctx, 468, 0, 169, H, '#aaaaaa', null);
+
+  // closed cards for all 9 slots (original 0xa1cf): RCLSCARD + digit 1-9
   for (let i = 0; i < 9; i++) {
-    const [cx, cy, cw, ch] = CARD_RECTS[i]; const card = ed.cards[i];
-    if (card) {
-      const isSel = i === ed.sel;
-      UI.drawImg(ctx, 'opncard', cx, cy);
-      for (let r = 0; r < 7; r++) for (let c = 0; c < 7; c++) {
-        const isHead = (r === card.headRow && c === card.headCol);
-        drawCardCell(card.cells[r * 7 + c], cx + 3 + c * 18, cy + 3 + r * 12, isHead);
-      }
-      // card frame: selected = yellow, otherwise card border colour
-      ctx.strokeStyle = isSel ? '#ffff55' : BORDER_COLORS[card.border];
-      ctx.lineWidth = isSel ? 2 : 1;
-      ctx.strokeRect(cx - 1, cy - 1, cw + 2, ch + 2);
-      if (isSel) { ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 1; ctx.strokeRect(cx - 3, cy - 3, cw + 6, ch + 6); }
-      GFX.text(ctx, `КАРТА ${i + 1}`, cx + 2, cy - 10, { font: 1, color: isSel ? '#ffff55' : '#ffffff' });
-      // border colour chip
-      UI.rect(ctx, cx + cw - 10, cy - 10, 8, 8, BORDER_COLORS[card.border], '#000000', 1);
-      if (ed.mode === 'delete' && UI.inRect(mouse.x, mouse.y, [cx, cy, cw, ch])) {
-        UI.rect(ctx, cx, cy, cw, ch, 'rgba(255,0,0,0.35)', '#ff5555', 2);
-      }
-    } else {
-      UI.rect(ctx, cx, cy, cw, ch, 'rgba(0,0,32,0.6)', '#005555', 1);
-      if (ed.mode === 'insert' && UI.inRect(mouse.x, mouse.y, [cx, cy, cw, ch])) {
-        UI.rect(ctx, cx, cy, cw, ch, 'rgba(0,255,0,0.15)', '#55ff55', 2);
-        GFX.text(ctx, '+', cx + cw / 2, cy + ch / 2 - 8, { font: 1, color: '#55ff55', scale: 2, align: 'center' });
+    const [x, y] = ED_CARD_POS[i];
+    UI.drawImg(ctx, 'rclscard', x - 7, y - 7);
+    if (IMG['1-9']) ctx.drawImage(IMG['1-9'], 0, i * 13, 43, 12, x + 40, y + 64, 43, 12);
+  }
+  // open cards (original 0xa553/0xa4a3)
+  for (let i = 0; i < ed.cards.length && i < 9; i++) drawEdCard(i);
+
+  // hover feedback on the card table
+  for (let i = 0; i < 9; i++) {
+    const [x, y] = ED_CARD_POS[i];
+    if (!UI.inRect(mouse.x, mouse.y, [x, y, ED_CARD_W, ED_CARD_H])) continue;
+    if (ed.mode === 0) { // insert
+      if (i <= ed.cards.length && ed.cards.length < 9) UI.rect(ctx, x - 7, y - 7, 141, 99, 'rgba(0,255,0,0.18)', '#55ff55', 2);
+    } else if (ed.mode === 1) { // delete
+      if (i < ed.cards.length && ed.cards.length > 1) UI.rect(ctx, x - 7, y - 7, 141, 99, 'rgba(255,0,0,0.22)', '#ff5555', 2);
+    } else if (i < ed.cards.length) { // edit: highlight hovered cell
+      const c = Math.floor((mouse.x - x) / 18), r = Math.floor((mouse.y - y) / 12);
+      if (c >= 0 && c < 7 && r >= 0 && r < 7) {
+        ctx.strokeStyle = '#ffff55'; ctx.lineWidth = 1;
+        ctx.strokeRect(x + c * 18 + 1.5, y + r * 12 + 1.5, 15, 9);
       }
     }
   }
-  // right panel
-  UI.rect(ctx, 470, 4, 166, 342, '#000060', '#00aaaa', 2);
-  UI.rect(ctx, 473, 7, 160, 336, null, '#000080', 1);
-  GFX.text(ctx, ed.snake.name.slice(0, 9), 477, 10, { font: 1, color: '#ffff55', maxChars: 9 });
-  UI.drawImg(ctx, ['novice', 'advanced', 'expert'][ed.level] || 'novice', 611, 8);
-  GFX.text(ctx, `УРОВ.: ${LEVEL_NAMES[ed.level] || ''}`, 477, 22, { font: 1, color: '#55ffff', shadow: null, maxChars: 19 });
-  GFX.text(ctx, `КАРТ: ${ed.cards.length}/9`, 477, 33, { font: 1, color: '#ffffff', shadow: null });
-  // symbols
-  GFX.text(ctx, 'СИМВОЛ:', 477, 43, { font: 1, color: '#ffff55', shadow: null });
-  for (let x = 0; x <= 8; x++) {
-    const r = SYMBOL_BTN[x]; const hov = UI.inRect(mouse.x, mouse.y, r); const act = ed.brush.x === x;
-    const disabled = (x === 8 && ed.level < 2);
-    UI.rect(ctx, r[0], r[1], r[2], r[3], act ? '#0000aa' : (hov && !disabled ? '#000080' : '#000040'), act ? '#ffff55' : '#00aaaa', act ? 2 : 1);
-    drawPict15(EXPECTED_ICON[x], r[0] + 17, r[1] + 2);
-    GFX.text(ctx, SYMBOL_LABELS[x], r[0] + r[2] / 2, r[1] + 17, { font: 1, color: disabled ? '#555555' : (act ? '#ffff55' : '#ffffff'), shadow: null, align: 'center' });
+
+  // right control panel: 12 keys (original 0xa790..0xa8f8)
+  for (let i = 0; i < 12; i++) drawEdButton(i);
+  // exit key (13th key, yellow bar from 15-PICT rows 14..38, original 0xa8fb)
+  if (IMG['15-pict']) ctx.drawImage(IMG['15-pict'], 0, 14, 155, 25, ED_EXIT_RECT[0], ED_EXIT_RECT[1], 155, 25);
+  const exitHov = UI.inRect(mouse.x, mouse.y, ED_EXIT_RECT);
+  GFX.text(ctx, 'ОСНОВНОЕ МЕНЮ', ED_EXIT_RECT[0] + 77, ED_EXIT_RECT[1] + 8, { font: 1, color: exitHov ? '#aa0000' : '#0000aa', shadow: null, align: 'center' });
+
+  // level badge and mode message at the bottom of the panel
+  GFX.text(ctx, `УРОВЕНЬ: ${LEVEL_NAMES[ed.level] || ''}`, 477, 338, { font: 1, color: '#0000aa', shadow: null, maxChars: 19 });
+
+  // mouse pointer (original KURSOR.BLO sprite)
+  if (mouse.x >= 0 && mouse.x <= W && mouse.y >= 0 && mouse.y <= H) {
+    ctx.drawImage(getKursor(), Math.round(mouse.x) - 1, Math.round(mouse.y) - 1);
   }
-  // element colours
-  GFX.text(ctx, 'ЦВЕТ ЭЛЕМЕНТА:', 477, 146, { font: 1, color: '#ffff55', shadow: null });
-  const elemAllowed = (e) => ed.level === 2 || (ed.level === 1 ? (e === 2 || e === 3) : e === 3);
-  for (let e = 0; e < 5; e++) {
-    const r = COLOR_BTN[e]; const hov = UI.inRect(mouse.x, mouse.y, r); const act = ed.brush.e === e; const ok = elemAllowed(e);
-    UI.rect(ctx, r[0], r[1], r[2], r[3], act ? '#0000aa' : (hov && ok ? '#000080' : '#000040'), act ? '#ffff55' : '#00aaaa', act ? 2 : 1);
-    const info = ELEM_INFO[e];
-    ctx.fillStyle = ok ? info.color : '#444444';
-    if (info.kind === 'OR') { ctx.beginPath(); ctx.arc(r[0] + 15, r[1] + 10, 6, 0, Math.PI * 2); ctx.fill(); }
-    else ctx.fillRect(r[0] + 8, r[1] + 4, 14, 12);
-    GFX.text(ctx, ['И1', 'ОР1', 'ОР2', 'ОБ', 'И2'][e], r[0] + 15, r[1] + 19, { font: 1, color: ok ? (act ? '#ffff55' : '#ffffff') : '#555555', shadow: null, align: 'center' });
-  }
-  // КРОМЕ
-  {
-    const r = EXCEPT_BTN; const hov = UI.inRect(mouse.x, mouse.y, r); const ok = ed.level >= 1; const act = ed.brush.f === 1;
-    UI.rect(ctx, r[0], r[1], r[2], r[3], act ? '#aa0000' : (hov && ok ? '#000080' : '#000040'), act ? '#ff5555' : '#00aaaa', act ? 2 : 1);
-    GFX.text(ctx, 'КРОМЕ', r[0] + r[2] / 2, r[1] + 5, { font: 1, color: ok ? (act ? '#ffffff' : '#ffff55') : '#555555', align: 'center', shadow: act ? '#000000' : null });
-  }
-  // card border colours (expert)
-  for (let b = 0; b < 5; b++) {
-    const r = BORDER_BTN[b]; const ok = ed.level === 2; const card = ed.cards[ed.sel]; const act = card && card.border === b;
-    UI.rect(ctx, r[0], r[1], r[2], r[3], ok ? BORDER_COLORS[b] : '#333333', act ? '#ffffff' : '#00aaaa', act ? 2 : 1);
-  }
-  GFX.text(ctx, 'РАМКА КАРТЫ', 477, 212, { font: 1, color: ed.level === 2 ? '#ffff55' : '#555555', shadow: null, maxChars: 20 });
-  // mode buttons
-  for (let m = 0; m < 3; m++) {
-    const r = MODE_BTN[m];
-    drawButton(r[0], r[1], r[2], r[3], ED_MODE_LABELS[m], { hover: UI.inRect(mouse.x, mouse.y, r), active: ed.mode === ED_MODES[m] });
-  }
-  // save / exit / clear
-  for (const [r, label] of [[ED_SAVE_BTN, 'СОХРАНИТЬ'], [ED_EXIT_BTN, 'ОСНОВНОЕ МЕНЮ'], [ED_CLEAR_BTN, 'ОЧИСТИТЬ КАРТУ']]) {
-    drawButton(r[0], r[1], r[2], r[3], label, { hover: UI.inRect(mouse.x, mouse.y, r) });
-  }
-  // message / help (wrapped to panel width, font 2)
-  const helpText = ed.msg ? ed.msg : (ed.mode === 'edit'
-    ? 'Клик по клетке:\nпоставить символ.\nПовторный - стереть'
-    : (ed.mode === 'insert' ? 'Клик по карте:\nвставить копию\nперед ней (до 9).' : 'Клик по карте:\nудалить её\n(минимум 1 карта).'));
-  const lines = GFX.wrapText(helpText, 154, 1).slice(0, 3);
-  lines.forEach((l, i) => GFX.text(ctx, l, 477, 312 + i * 9, { font: 1, color: ed.msg ? '#55ff55' : '#aaaaaa', shadow: null, maxChars: 19 }));
 }
 
-function elemAllowedInEditor(e) { return ed.level === 2 || (ed.level === 1 ? (e === 2 || e === 3) : e === 3); }
+// --- editing logic ---------------------------------------------------------
+function edMoveHead(card, r, c) {
+  const idx = r * 7 + c; const cell = card.cells[idx];
+  const oldHead = card.cells[card.headRow * 7 + card.headCol];
+  const headElem = oldHead[0];
+  oldHead[0] = 3; oldHead[1] = 0; oldHead[2] = 9;
+  cell[0] = headElem; cell[1] = 0; cell[2] = 8;
+  card.headRow = r; card.headCol = c;
+  ed.msg = 'ГОЛОВА ПЕРЕНЕСЕНА'; beep(760, 0.05);
+}
 
 function applyBrush(card, r, c) {
   const idx = r * 7 + c; const cell = card.cells[idx];
   const isHead = (card.headRow === r && card.headCol === c);
-  if (ed.brush.x === 8) {
-    if (ed.level < 2) { ed.msg = 'СДВИГ ГОЛОВЫ - ТОЛЬКО ПРОФЕССИОНАЛ'; beep(200, 0.08); return; }
-    if (isHead) { ed.msg = 'ГОЛОВА УЖЕ ЗДЕСЬ'; return; }
-    const old = card.cells[card.headRow * 7 + card.headCol];
-    old[0] = 3; old[1] = 0; old[2] = 9;
-    cell[0] = 3; cell[1] = 0; cell[2] = 8;
-    card.headRow = r; card.headCol = c; ed.msg = 'ГОЛОВА ПЕРЕНЕСЕНА'; beep(760, 0.05); return;
+  const bx = ed.brush.x;
+  if (isHead) {
+    // head cell: its element colour is the card border colour; click with head/neutral brush toggles it (original 0xac91)
+    if (bx === 8 || bx === 0xff) {
+      const ne = (cell[0] === ed.brush.e) ? 3 : ed.brush.e;
+      cell[0] = ne; card.border = ne;
+      beep(620, 0.03);
+    } else {
+      ed.msg = 'ГОЛОВА: ЦВЕТ РАМКИ МЕНЯЕТСЯ И-ЦВЕТОМ'; beep(200, 0.08);
+    }
+    return;
   }
-  if (isHead) { ed.msg = 'КЛЕТКА ГОЛОВЫ: ДВИГАЙТЕ СИМВОЛОМ ГОЛ.СВ'; beep(200, 0.08); return; }
-  if (ed.brush.x === 9 || (cell[0] === ed.brush.e && cell[1] === ed.brush.f && cell[2] === ed.brush.x)) {
-    cell[0] = 3; cell[1] = 0; cell[2] = 9;
+  if (bx === 0xff) {
+    // no symbol selected: recolour an existing element / toggle КРОМЕ (original 0xad0b)
+    if (cell[2] !== 9) { cell[0] = ed.brush.e; cell[1] = ed.brush.f; beep(620, 0.03); }
+    return;
+  }
+  if (bx === 8) { edMoveHead(card, r, c); return; }
+  if (cell[0] === ed.brush.e && cell[1] === ed.brush.f && cell[2] === bx) {
+    cell[0] = 3; cell[1] = 0; cell[2] = 9; // erase on repeated click
   } else {
-    cell[0] = ed.brush.e; cell[1] = ed.brush.f; cell[2] = ed.brush.x;
+    cell[0] = ed.brush.e; cell[1] = ed.brush.f; cell[2] = bx;
   }
   ed.msg = ''; beep(620, 0.03);
 }
 
 function onEditorClick(x, y) {
-  if (x >= 470) { onEditorPanel(x, y); return; }
+  if (!ed) return;
+  // right panel buttons
+  if (x >= 468) { onEditorPanel(x, y); return; }
+  // card table
   for (let i = 0; i < 9; i++) {
-    const [cx, cy, cw, ch] = CARD_RECTS[i];
-    if (!UI.inRect(x, y, [cx - 3, cy - 3, cw + 6, ch + 6])) continue;
-    if (ed.mode === 'insert') {
-      if (ed.cards.length >= 9) { ed.msg = 'УЖЕ 9 КАРТ - БОЛЬШЕ НЕЛЬЗЯ'; beep(200, 0.08); return; }
-      const at = Math.min(i, ed.cards.length);
-      const src = ed.cards[Math.min(ed.sel, ed.cards.length - 1)] || makeEmptyCard(0);
-      ed.cards.splice(at, 0, cloneCard(src)); ed.sel = at; ed.mode = 'edit'; ed.msg = `КАРТА ВСТАВЛЕНА (${at + 1})`; beep(760, 0.06); return;
+    const [cx, cy] = ED_CARD_POS[i];
+    if (!UI.inRect(x, y, [cx - 7, cy - 7, 141, 99])) continue;
+    if (ed.mode === 0) { // insert card before slot i
+      if (ed.cards.length >= 9) { ed.msg = 'УЖЕ 9 КАРТ'; beep(200, 0.08); return; }
+      if (i > ed.cards.length) return;
+      ed.cards.splice(i, 0, makeEmptyCard(ed.level === 2 ? ed.brush.e : 3));
+      ed.mode = 2; ed.msg = `КАРТА ВСТАВЛЕНА (${i + 1})`; edSave(); beep(760, 0.06); return;
     }
-    if (ed.mode === 'delete') {
-      if (ed.cards.length <= 1) { ed.msg = 'НЕЛЬЗЯ УДАЛИТЬ ЕДИНСТВЕННУЮ КАРТУ'; beep(200, 0.08); return; }
+    if (ed.mode === 1) { // delete card i
       if (i >= ed.cards.length) return;
-      ed.cards.splice(i, 1); ed.sel = Math.min(ed.sel, ed.cards.length - 1); ed.msg = 'КАРТА УДАЛЕНА'; beep(300, 0.07); return;
+      if (ed.cards.length <= 1) { ed.msg = 'НЕЛЬЗЯ УДАЛИТЬ ЕДИНСТВЕННУЮ КАРТУ'; beep(200, 0.08); return; }
+      ed.cards.splice(i, 1); ed.msg = 'КАРТА УДАЛЕНА'; edSave(); beep(300, 0.07); return;
     }
+    // edit mode
     if (i >= ed.cards.length) return;
-    ed.sel = i; ed.msg = '';
-    const r = Math.floor((y - (cy + 3)) / 12), c = Math.floor((x - (cx + 3)) / 18);
-    if (r >= 0 && r < 7 && c >= 0 && c < 7) applyBrush(ed.cards[i], r, c);
+    const c = Math.floor((x - cx) / 18), r = Math.floor((y - cy) / 12);
+    if (c < 0 || c > 6 || r < 0 || r > 6) return;
+    applyBrush(ed.cards[i], r, c);
+    edSave();
     return;
   }
 }
 
 function onEditorPanel(x, y) {
-  for (let i = 0; i <= 8; i++) if (UI.inRect(x, y, SYMBOL_BTN[i])) {
-    if (i === 8 && ed.level < 2) { ed.msg = 'СДВИГ ГОЛОВЫ - ТОЛЬКО ПРОФЕССИОНАЛ'; beep(200, 0.08); return; }
-    ed.brush.x = i; ed.msg = ''; beep(600, 0.04); return;
+  if (!ed) return;
+  for (let i = 0; i < 12; i++) {
+    const bx = ED_BTN_X, by = ED_BTN_Y0 + ED_BTN_PITCH * i;
+    if (!UI.inRect(x, y, [bx, by, 154, 23])) continue;
+    if (i < 8) { // symbol key (toggle)
+      const sym = ED_SYMBOLS[i];
+      ed.brush.x = (ed.brush.x === sym) ? 0xff : sym;
+      if (ed.brush.x !== 0xff && ed.brush.x !== 8) ed.brush.f = (ed.level >= 1) ? ed.brush.f : 0;
+      ed.msg = ''; beep(600, 0.04); return;
+    }
+    if (i === 8) { // КРОМЕ
+      if (ed.level < 1) { ed.msg = 'КРОМЕ ДОСТУПНО С УРОВНЯ ЛЮБИТЕЛЬ'; beep(200, 0.08); return; }
+      ed.brush.f ^= 1; ed.msg = ''; beep(500, 0.04); return;
+    }
+    if (i === 9) { // ИЛИ-ЦВЕТ
+      if (ed.level < 1) { ed.msg = 'ИЛИ-ЦВЕТ ДОСТУПЕН С УРОВНЯ ЛЮБИТЕЛЬ'; beep(200, 0.08); return; }
+      if (ed.level === 1) {
+        // amateur: toggle ordinary <-> light blue OR-colour
+        ed.brush.e = (ed.brush.e === 3) ? 2 : 3;
+        if (ed.brush.e === 2) ed.colOr = 2;
+      } else {
+        let e = ed.brush.e;
+        do { e = (e + 1) % 5; } while (ED_T3[e] !== 0);
+        ed.brush.e = e; ed.colOr = e;
+      }
+      ed.msg = ''; beep(560, 0.04); return;
+    }
+    if (i === 10) { // И-ЦВЕТ
+      if (ed.level < 2) { ed.msg = 'И-ЦВЕТ ДОСТУПЕН ТОЛЬКО ПРОФЕССИОНАЛУ'; beep(200, 0.08); return; }
+      let e = ed.brush.e;
+      do { e = (e + 1) % 5; } while (ED_T3[e] !== 1);
+      ed.brush.e = e; ed.colAnd = e;
+      ed.msg = ''; beep(560, 0.04); return;
+    }
+    if (i === 11) { edCycleMode(); return; }
   }
-  for (let e = 0; e < 5; e++) if (UI.inRect(x, y, COLOR_BTN[e])) {
-    if (!elemAllowedInEditor(e)) { ed.msg = 'ЭТОТ ЦВЕТ НЕДОСТУПЕН НА ВАШЕМ УРОВНЕ'; beep(200, 0.08); return; }
-    ed.brush.e = e; ed.msg = ''; beep(600, 0.04); return;
-  }
-  if (UI.inRect(x, y, EXCEPT_BTN)) {
-    if (ed.level < 1) { ed.msg = 'КРОМЕ ДОСТУПНО С УРОВНЯ ЛЮБИТЕЛЬ'; beep(200, 0.08); return; }
-    ed.brush.f ^= 1; ed.msg = ''; beep(500, 0.04); return;
-  }
-  for (let b = 0; b < 5; b++) if (UI.inRect(x, y, BORDER_BTN[b])) {
-    if (ed.level < 2) { ed.msg = 'ЦВЕТ РАМКИ - ТОЛЬКО ПРОФЕССИОНАЛ'; beep(200, 0.08); return; }
-    ed.cards[ed.sel].border = b; ed.msg = 'ЦВЕТ РАМКИ ИЗМЕНЁН'; beep(600, 0.04); return;
-  }
-  for (let m = 0; m < 3; m++) if (UI.inRect(x, y, MODE_BTN[m])) { ed.mode = ED_MODES[m]; ed.msg = ''; beep(520, 0.05); return; }
-  if (UI.inRect(x, y, ED_SAVE_BTN)) { edSave(); beep(880, 0.08); return; }
-  if (UI.inRect(x, y, ED_CLEAR_BTN)) {
-    const c = ed.cards[ed.sel]; const hr = c.headRow, hc = c.headCol;
-    for (let i = 0; i < 49; i++) c.cells[i] = [3, 0, 9];
-    c.cells[hr * 7 + hc] = [3, 0, 8]; c.headRow = hr; c.headCol = hc;
-    ed.msg = 'КАРТА ОЧИЩЕНА'; beep(400, 0.06); return;
-  }
-  if (UI.inRect(x, y, ED_EXIT_BTN)) { edSave(); screen = 'menu'; beep(440, 0.05); return; }
+  // exit key
+  if (UI.inRect(x, y, ED_EXIT_RECT)) { edExit(); return; }
 }
 
 // ============================== BATTLE ==============================
