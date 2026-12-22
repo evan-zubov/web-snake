@@ -1141,6 +1141,19 @@ function drawBattle() {
     GFX.text(ctx, S.data.name.slice(0, 9), 555, y + 3, { font: 1, color: S.alive ? '#0000aa' : '#aa0000', shadow: null, align: 'center', maxChars: 9 });
     GFX.text(ctx, String(S.score), 636, y + 4, { font: 1, color: S.alive ? '#ffff55' : '#ff5555', align: 'right', maxChars: 4 });
   }
+  // button labels on the five PLAN3 buttons (next to the original icons)
+  const btnEnabled = [
+    bt.phase === 'ready' || (bt.phase === 'run' && bt.slowMode),
+    bt.phase === 'ready' || bt.phase === 'run',
+    bt.phase === 'run',
+    true,
+    true,
+  ];
+  const btnLabels = ['НАЧАТЬ', 'МЕДЛЕННО', 'СТОП', app.soundOn ? 'ЗВУК ВКЛ' : 'ЗВУК ВЫКЛ', 'КОНЕЦ БОЯ'];
+  for (let i = 0; i < 5; i++) {
+    const r = BTN_RECTS[i];
+    GFX.text(ctx, btnLabels[i], r[0] + 32, r[1] + 8, { font: 1, color: btnEnabled[i] ? '#0000aa' : '#666666', shadow: null, maxChars: 10 });
+  }
   // hovered button highlight + status bar hint (PLAN3 status bar at y=311..321)
   let hint = '';
   let hovered = -1;
