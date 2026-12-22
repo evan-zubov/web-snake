@@ -17,9 +17,11 @@ const dialogRoot = document.getElementById('dialog');
 UI.initDialogs(dialogRoot);
 
 const STORE_KEY = 'snakebattle.v1';
+// default working stack (4 selected snakes): ASTRA, DIPSIK, REMBO and an empty slot
+const DEFAULT_SLOTS = ['ASTRA', 'DIPSIK', 'REMBO', null];
 
 let app = {
-  snakes: {}, order: [], slots: [null, null, null, null], workSlot: 0,
+  snakes: {}, order: [], slots: DEFAULT_SLOTS.slice(), workSlot: 0,
   selBank: null, bankScroll: 0, soundOn: true,
 };
 let helpData = { ru: [], en: [] };
@@ -140,8 +142,13 @@ async function main() {
   }
   if (Array.isArray(local.slots) && local.slots.length === 4) {
     app.slots = local.slots.map(id => (id && app.snakes[id]) ? id : null);
+    // old saves with an empty stack fall back to the default set
+    if (!app.slots.some(Boolean)) app.slots = DEFAULT_SLOTS.map(id => (id && app.snakes[id]) ? id : null);
+  } else {
+    app.slots = DEFAULT_SLOTS.map(id => (id && app.snakes[id]) ? id : null);
   }
   app.workSlot = (local.workSlot | 0); if (app.workSlot < 0 || app.workSlot > 3) app.workSlot = 0;
+  if (!app.slots[app.workSlot] && app.slots.some(Boolean)) app.workSlot = app.slots.findIndex(Boolean);
   app.bankScroll = local.bankScroll | 0;
   app.soundOn = local.soundOn !== false;
 

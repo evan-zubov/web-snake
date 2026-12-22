@@ -4,7 +4,7 @@ import path from 'path';
 const here = path.dirname(fileURLToPath(import.meta.url));
 const { Battle, makeRng, FIELD_W, RING } = await import('../js/engine.js');
 const snakes = JSON.parse(fs.readFileSync(path.join(here, '../assets/data/snakes.json'), 'utf8'));
-function mk(id) { const s = JSON.parse(JSON.stringify(snakes.find(x => x.id === id))); s.cards = s.cards.slice(0, s.ncards); return s; }
+function mk(id) { if (!id) return null; const s = JSON.parse(JSON.stringify(snakes.find(x => x.id === id))); s.cards = s.cards.slice(0, s.ncards); return s; }
 function check(b) {
   const f = b.field;
   for (const s of b.activeSlots) {
@@ -25,10 +25,10 @@ function check(b) {
   }
   return null;
 }
-const sets = [['REMBO', 'CHORUS', 'ANTONY', 'JOKER'], ['PAU1', 'PAU2', 'PAU3', 'PAU4'], ['HANTER', 'IGOR_I', 'SS-20', 'SUCKER'], ['ASTRA', 'TEST', 'TRENTY', 'REMBO']];
+const sets = [['REMBO', 'CHORUS', 'ANTONY', 'JOKER'], ['PAU1', 'PAU2', 'PAU3', 'PAU4'], ['HANTER', 'IGOR_I', 'SS-20', 'SUCKER'], ['OLEG', 'TEST', 'TRENTY', 'REMBO'], ['ASTRA', 'DIPSIK', 'REMBO', null]];
 let bites = 0, kills = 0, rounds = 0, wins = {};
 for (let t = 0; t < 120; t++) {
-  const ids = sets[t % 4];
+  const ids = sets[t % sets.length];
   const b = new Battle(ids.map(mk), makeRng(1000 + t));
   let err = check(b); if (err) { console.error('init err', err); process.exit(1); }
   let steps = 0;
