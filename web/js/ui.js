@@ -61,7 +61,7 @@ export function drawImg(ctx, name, x, y, w, h) {
 export function txt(ctx, s, x, y, color = '#ffffff', size = 10, align = 'left', outline = true) {
   const scale = size >= 15 ? 2 : 1;
   const font = size < 9 ? 2 : 1;
-  return gfxText(ctx, s, x, y, { font, color, shadow: outline ? '#000000' : null, scale, align });
+  return gfxText(ctx, s, x, y, { font, color, shadow: (font === 2 && outline) ? '#000000' : null, scale, align });
 }
 
 export function wrapText(ctx, s, maxWidth, size = 10) {

@@ -54,8 +54,8 @@ function glyphOf(ch) {
 }
 
 const atlasCache = new Map();
-function getAtlas(font, ink, shadow) {
-  const key = font + '|' + ink + '|' + (shadow || '-');
+function getAtlas(font, ink, second) {
+  const key = font + '|' + ink + '|' + (second || '-');
   let a = atlasCache.get(key);
   if (a) return a;
   const rows = FONT_ROWS[font] || FONT_ROWS[1];
@@ -76,8 +76,17 @@ function getAtlas(font, ink, shadow) {
         if (!inkByte && !shByte) continue;
         for (let xx = 0; xx < 8; xx++) {
           const bit = 0x80 >> xx;
-          if (inkByte & bit) { g.fillStyle = ink; g.fillRect(bx + xx, yy, 1, 1); }
-          else if (shadow && (shByte & bit)) { g.fillStyle = shadow; g.fillRect(bx + xx, yy, 1, 1); }
+          const hasInk = inkByte & bit, hasSh = shByte & bit;
+          if (font === 2) {
+            // font 2 (thin): ink mask = glyph body, shadow mask = drop shadow
+            if (hasInk) { g.fillStyle = ink; g.fillRect(bx + xx, yy, 1, 1); }
+            else if (hasSh && second) { g.fillStyle = second; g.fillRect(bx + xx, yy, 1, 1); }
+          } else {
+            // font 1 (bold): the shadow mask is the bold glyph body, the ink mask is the highlight.
+            // Without a second colour the highlight is drawn in the text colour -> solid bold glyph.
+            if (hasSh) { g.fillStyle = ink; g.fillRect(bx + xx, yy, 1, 1); }
+            else if (hasInk) { g.fillStyle = second || ink; g.fillRect(bx + xx, yy, 1, 1); }
+          }
         }
       }
     }
@@ -96,10 +105,11 @@ export function text(ctx, str, x, y, opts = {}) {
   const font = opts.font || 1;
   const scale = opts.scale || 1;
   const ink = opts.color || (font === 2 ? '#ff5555' : '#ffffff');
-  const shadow = opts.shadow === undefined ? '#000000' : opts.shadow;
+  // font 1: optional highlight colour (null = solid bold); font 2: optional drop shadow (default black)
+  const second = opts.shadow === undefined ? (font === 2 ? '#000000' : null) : opts.shadow;
   let s = String(str == null ? '' : str);
   if (opts.maxChars && s.length > opts.maxChars) s = s.slice(0, opts.maxChars);
-  const atlas = getAtlas(font, ink, shadow);
+  const atlas = getAtlas(font, ink, second);
   const w = s.length * 8 * scale;
   let px = Math.round(x);
   if (opts.align === 'center') px = Math.round(x - w / 2);

@@ -155,8 +155,47 @@ async function main() {
   canvas.addEventListener('pointerleave', () => { mouse.x = -100; mouse.y = -100; });
   canvas.addEventListener('wheel', onWheel, { passive: false });
   window.addEventListener('keydown', onKeyDown);
+  initStageLayout();
   screen = 'title';
   requestAnimationFrame(frame);
+}
+
+// ---------- stage scaling: keep text readable on small windows / phones ----------
+let zoomMul = 1, fitOnly = false;
+function applyStageLayout() {
+  const stageEl = document.getElementById('stage');
+  if (!stageEl) return;
+  const vw = window.innerWidth, vh = window.innerHeight;
+  const full = !!document.fullscreenElement;
+  const barH = 32;
+  const fitW = Math.max(320, Math.min(vw - 8, (vh - barH - 16) * 640 / 350, 1280));
+  // On narrow screens enlarge the stage to at least 1000px (page becomes scrollable) so the 8x8 font stays readable.
+  const minW = (fitOnly || full) ? 0 : 1000;
+  const base = Math.max(fitW, minW);
+  const w = Math.round(Math.max(320, Math.min(4800, base * zoomMul)));
+  stageEl.style.width = w + 'px';
+  stageEl.style.maxWidth = 'none';
+  const info = document.getElementById('zoom-info');
+  if (info) info.textContent = 'МАСШТАБ ' + Math.round(w / fitW * 100) + '%';
+  const hint = document.getElementById('hint');
+  if (hint) hint.textContent = (fitW < 1000 && !fitOnly)
+    ? 'Игра увеличена для читаемости текста — прокрутите страницу или нажмите «ПО РАЗМЕРУ»'
+    : 'Змеиный бой (Gamos, 1992–1995) · HTML5-порт по декомпилированному SNAKE.EXE · мышь / клавиатура';
+}
+function initStageLayout() {
+  const byId = (id) => document.getElementById(id);
+  const btn = (id, fn) => { const b = byId(id); if (b) b.onclick = (e) => { fn(); if (e.currentTarget && e.currentTarget.blur) e.currentTarget.blur(); }; };
+  btn('zoom-in', () => { zoomMul = Math.min(4, zoomMul * 1.25); fitOnly = false; applyStageLayout(); });
+  btn('zoom-out', () => { zoomMul = Math.max(0.3, zoomMul / 1.25); fitOnly = false; applyStageLayout(); });
+  btn('zoom-fit', () => { zoomMul = 1; fitOnly = true; applyStageLayout(); });
+  btn('fs-btn', () => {
+    if (document.fullscreenElement) { document.exitFullscreen && document.exitFullscreen(); }
+    else if (document.documentElement.requestFullscreen) document.documentElement.requestFullscreen().catch(() => {});
+  });
+  window.addEventListener('resize', applyStageLayout);
+  window.addEventListener('orientationchange', () => setTimeout(applyStageLayout, 150));
+  document.addEventListener('fullscreenchange', applyStageLayout);
+  applyStageLayout();
 }
 
 function toLogical(e) {
@@ -286,7 +325,7 @@ const BAR_LABELS = ['ПОМОЩЬ', 'ТИТРЫ', 'ВЫХОД'];
 function drawSnakeRow(row, snake, active, selected) {
   const { x, y, w, h } = row;
   if (!snake) {
-    GFX.text(ctx, active ? 'РАБОЧАЯ ЯЧЕЙКА' : 'пусто', x + 3, y + 4, { font: 2, color: active ? '#0000aa' : '#555555', shadow: null });
+    GFX.text(ctx, active ? 'РАБОЧАЯ ЯЧЕЙКА' : 'пусто', x + 3, y + 4, { font: 1, color: active ? '#0000aa' : '#555555', shadow: null });
     if (active) { ctx.strokeStyle = '#ffff55'; ctx.lineWidth = 2; ctx.strokeRect(x - 1, y - 1, w + 2, h + 2); }
     return;
   }
@@ -294,7 +333,7 @@ function drawSnakeRow(row, snake, active, selected) {
   GFX.drawTile(ctx, snake.color, 1, 2, x + 2, y + 2);
   GFX.drawTile(ctx, snake.color, 0, 2, x + 17, y + 2);
   GFX.text(ctx, snake.name.slice(0, 7), x + 34, y + 4, { font: 1, color: selected ? '#ffff55' : '#0000aa', shadow: selected ? '#000000' : null });
-  GFX.text(ctx, String(snake.rating), x + w - 2, y + 4, { font: 2, color: '#0000aa', shadow: null, align: 'right', maxChars: 4 });
+  GFX.text(ctx, String(snake.rating), x + w - 2, y + 4, { font: 1, color: '#0000aa', shadow: null, align: 'right', maxChars: 4 });
   if (active || selected) { ctx.strokeStyle = '#ffff55'; ctx.lineWidth = 2; ctx.strokeRect(x - 1, y - 1, w + 2, h + 2); }
 }
 
@@ -332,7 +371,7 @@ function drawMenu() {
   const from = list.length ? app.bankScroll + 1 : 0;
   const to = Math.min(app.bankScroll + BANK_ROWS, list.length);
   UI.rect(ctx, 536, 340, 58, 10, '#000060', '#00aaaa', 1);
-  GFX.text(ctx, `${from}-${to}/${list.length}`, 565, 341, { font: 2, color: '#ffff55', shadow: null, align: 'center' });
+  GFX.text(ctx, `${from}-${to}/${list.length}`, 565, 341, { font: 1, color: '#ffff55', shadow: null, align: 'center' });
 
   // bottom buttons
   for (let i = 0; i < 3; i++) {
@@ -352,7 +391,7 @@ function drawMenu() {
   } else {
     hint = 'ВЫБЕРИТЕ ЗМЕЮ ИЗ БАНКА ИЛИ СОЗДАЙТЕ НОВУЮ (ЯЧЕЙКА 1)';
   }
-  GFX.text(ctx, hint, 232, 6, { font: 2, color: '#0000aa', shadow: null, align: 'center', maxChars: 46 });
+  GFX.text(ctx, hint, 232, 6, { font: 1, color: '#0000aa', shadow: null, align: 'center', maxChars: 46 });
 }
 
 function onMenuClick(x, y) {
@@ -543,27 +582,27 @@ function drawPassport() {
     }
   }
   // right column: editable dossier fields + stats
-  GFX.text(ctx, 'АВТОР:', 410, 52, { font: 2, color: '#ffff55', shadow: null });
+  GFX.text(ctx, 'АВТОР:', 410, 52, { font: 1, color: '#ffff55', shadow: null });
   GFX.text(ctx, s.author || '—', 412, 68, { font: 1, color: '#ffffff', maxChars: 17 });
-  GFX.text(ctx, 'ДЕВИЗ:', 410, 78, { font: 2, color: '#ffff55', shadow: null });
+  GFX.text(ctx, 'ДЕВИЗ:', 410, 78, { font: 1, color: '#ffff55', shadow: null });
   GFX.text(ctx, s.motto || '—', 412, 94, { font: 1, color: '#ffffff', maxChars: 21 });
-  GFX.text(ctx, 'ДОСЬЕ:', 410, 104, { font: 2, color: '#ffff55', shadow: null });
+  GFX.text(ctx, 'ДОСЬЕ:', 410, 104, { font: 1, color: '#ffff55', shadow: null });
   GFX.text(ctx, s.comment || '—', 412, 120, { font: 1, color: '#ffffff', maxChars: 20 });
   for (const key of Object.keys(PP_FIELDS)) {
     const r = PP_FIELDS[key];
     if (UI.inRect(mouse.x, mouse.y, r)) UI.rect(ctx, r[0] - 2, r[1] - 1, r[2] + 4, r[3] + 2, null, '#55ffff', 1);
   }
-  GFX.text(ctx, `БОЁВ: ${s.rounds}   КАРТ: ${s.cards.length}`, 410, 140, { font: 2, color: '#55ffff', shadow: null });
-  GFX.text(ctx, `УРОВЕНЬ: ${LEVEL_NAMES[s.level] || '—'}`, 410, 152, { font: 2, color: '#55ffff', shadow: null });
-  GFX.text(ctx, `ПАРОЛЬ: ${s.password ? 'ЕСТЬ' : 'НЕТ'}`, 410, 164, { font: 2, color: '#55ffff', shadow: null });
-  GFX.text(ctx, `ЦВЕТ: ${mod(s.color | 0, COLOR_COUNT) + 1}`, 410, 176, { font: 2, color: '#55ffff', shadow: null });
-  GFX.text(ctx, COLOR_NAMES[mod(s.color | 0, COLOR_COUNT)] || '', 410, 188, { font: 2, color: '#aaaaaa', shadow: null, maxChars: 19 });
-  GFX.text(ctx, `ДАТА: ${s.date || '—'}`, 410, 200, { font: 2, color: '#55ffff', shadow: null, maxChars: 19 });
+  GFX.text(ctx, `БОЁВ: ${s.rounds}   КАРТ: ${s.cards.length}`, 410, 140, { font: 1, color: '#55ffff', shadow: null });
+  GFX.text(ctx, `УРОВЕНЬ: ${LEVEL_NAMES[s.level] || '—'}`, 410, 152, { font: 1, color: '#55ffff', shadow: null });
+  GFX.text(ctx, `ПАРОЛЬ: ${s.password ? 'ЕСТЬ' : 'НЕТ'}`, 410, 164, { font: 1, color: '#55ffff', shadow: null });
+  GFX.text(ctx, `ЦВЕТ: ${mod(s.color | 0, COLOR_COUNT) + 1}`, 410, 176, { font: 1, color: '#55ffff', shadow: null });
+  GFX.text(ctx, COLOR_NAMES[mod(s.color | 0, COLOR_COUNT)] || '', 410, 188, { font: 1, color: '#aaaaaa', shadow: null, maxChars: 19 });
+  GFX.text(ctx, `ДАТА: ${s.date || '—'}`, 410, 200, { font: 1, color: '#55ffff', shadow: null, maxChars: 19 });
   // buttons
   for (const b of PP_BTNS) {
     drawButton(b.rect[0], b.rect[1], b.rect[2], b.rect[3], b.label, { hover: UI.inRect(mouse.x, mouse.y, b.rect) });
   }
-  GFX.text(ctx, 'КЛИК ПО ПОЛЮ АВТОР/ДЕВИЗ/ДОСЬЕ — РЕДАКТИРОВАТЬ. ESC — ВЫХОД.', 320, 326, { font: 2, color: '#55ffff', shadow: null, align: 'center', maxChars: 72 });
+  GFX.text(ctx, 'КЛИК ПО ПОЛЮ АВТОР/ДЕВИЗ/ДОСЬЕ — РЕДАКТИРОВАТЬ. ESC — ВЫХОД.', 320, 326, { font: 1, color: '#55ffff', shadow: null, align: 'center', maxChars: 72 });
 }
 
 async function editPassportField(key) {
@@ -654,16 +693,16 @@ function drawColor() {
     else { const dn = SAMPLE_PATH[i + 1][2]; state = (d === dn) ? 1 : (dn === ((d + 3) & 3) ? 4 : 3); }
     GFX.drawTile(ctx, colorState.sel, state, d, ox + (c - 1) * 16, oy + (r - 11) * 11);
   }
-  GFX.text(ctx, 'ОБРАЗЕЦ ЗМЕИ НА ПОЛЕ', 164, 204, { font: 2, color: '#55ffff', shadow: null, align: 'center' });
+  GFX.text(ctx, 'ОБРАЗЕЦ ЗМЕИ НА ПОЛЕ', 164, 204, { font: 1, color: '#55ffff', shadow: null, align: 'center' });
   GFX.text(ctx, `ЦВЕТ № ${colorState.sel + 1}`, 164, 224, { font: 1, color: '#ffff55', align: 'center' });
-  GFX.text(ctx, COLOR_NAMES[colorState.sel] || '', 164, 240, { font: 2, color: '#ffffff', shadow: null, align: 'center', maxChars: 30 });
+  GFX.text(ctx, COLOR_NAMES[colorState.sel] || '', 164, 240, { font: 1, color: '#ffffff', shadow: null, align: 'center', maxChars: 30 });
   // 20 colour swatches: mini snake (tail + body + head) drawn from original tiles
   for (let i = 0; i < COLOR_COUNT; i++) {
     const [x, y, w, h] = COLOR_SW[i];
     const sel = colorState.sel === i, hov = UI.inRect(mouse.x, mouse.y, [x, y, w, h]);
     UI.rect(ctx, x, y, w, h, sel ? '#0000aa' : (hov ? '#000080' : '#000040'), sel ? '#ffff55' : '#00aaaa', sel ? 2 : 1);
     GFX.drawSnakePreview(ctx, i, x + 5, y + 9, 3, 2);
-    GFX.text(ctx, String(i + 1), x + w / 2, y + 26, { font: 2, color: sel ? '#ffff55' : '#ffffff', shadow: null, align: 'center' });
+    GFX.text(ctx, String(i + 1), x + w / 2, y + 26, { font: 1, color: sel ? '#ffff55' : '#ffffff', shadow: null, align: 'center' });
   }
   // arrows (original COL-UP / COLDOWN sprites)
   for (const [r, name] of [[COLOR_UP_RECT, 'col-up'], [COLOR_DOWN_RECT, 'coldown']]) {
@@ -671,7 +710,7 @@ function drawColor() {
     UI.rect(ctx, r[0], r[1], r[2], r[3], hov ? '#0000aa' : '#000060', '#ffff55', 1);
     UI.drawImg(ctx, name, r[0] + 4, r[1] + 2);
   }
-  GFX.text(ctx, 'СТРЕЛКИ — ВЫБОР ЦВЕТА - ENTER — СОХРАНИТЬ - ESC — НАЗАД', 320, 292, { font: 2, color: '#55ffff', shadow: null, align: 'center', maxChars: 56 });
+  GFX.text(ctx, 'СТРЕЛКИ — ВЫБОР ЦВЕТА - ENTER — СОХРАНИТЬ - ESC — НАЗАД', 320, 292, { font: 1, color: '#55ffff', shadow: null, align: 'center', maxChars: 56 });
   drawButton(COLOR_SAVE[0], COLOR_SAVE[1], COLOR_SAVE[2], COLOR_SAVE[3], 'СОХРАНИТЬ', { hover: UI.inRect(mouse.x, mouse.y, COLOR_SAVE) });
   drawButton(COLOR_BACK[0], COLOR_BACK[1], COLOR_BACK[2], COLOR_BACK[3], 'НАЗАД', { hover: UI.inRect(mouse.x, mouse.y, COLOR_BACK) });
 }
@@ -776,19 +815,19 @@ function drawEditor() {
   UI.rect(ctx, 473, 7, 160, 336, null, '#000080', 1);
   GFX.text(ctx, ed.snake.name.slice(0, 9), 477, 10, { font: 1, color: '#ffff55', maxChars: 9 });
   UI.drawImg(ctx, ['novice', 'advanced', 'expert'][ed.level] || 'novice', 611, 8);
-  GFX.text(ctx, `УРОВ.: ${LEVEL_NAMES[ed.level] || ''}`, 477, 22, { font: 2, color: '#55ffff', shadow: null, maxChars: 19 });
-  GFX.text(ctx, `КАРТ: ${ed.cards.length}/9`, 477, 33, { font: 2, color: '#ffffff', shadow: null });
+  GFX.text(ctx, `УРОВ.: ${LEVEL_NAMES[ed.level] || ''}`, 477, 22, { font: 1, color: '#55ffff', shadow: null, maxChars: 19 });
+  GFX.text(ctx, `КАРТ: ${ed.cards.length}/9`, 477, 33, { font: 1, color: '#ffffff', shadow: null });
   // symbols
-  GFX.text(ctx, 'СИМВОЛ:', 477, 43, { font: 2, color: '#ffff55', shadow: null });
+  GFX.text(ctx, 'СИМВОЛ:', 477, 43, { font: 1, color: '#ffff55', shadow: null });
   for (let x = 0; x <= 8; x++) {
     const r = SYMBOL_BTN[x]; const hov = UI.inRect(mouse.x, mouse.y, r); const act = ed.brush.x === x;
     const disabled = (x === 8 && ed.level < 2);
     UI.rect(ctx, r[0], r[1], r[2], r[3], act ? '#0000aa' : (hov && !disabled ? '#000080' : '#000040'), act ? '#ffff55' : '#00aaaa', act ? 2 : 1);
     drawPict15(EXPECTED_ICON[x], r[0] + 17, r[1] + 2);
-    GFX.text(ctx, SYMBOL_LABELS[x], r[0] + r[2] / 2, r[1] + 17, { font: 2, color: disabled ? '#555555' : (act ? '#ffff55' : '#ffffff'), shadow: null, align: 'center' });
+    GFX.text(ctx, SYMBOL_LABELS[x], r[0] + r[2] / 2, r[1] + 17, { font: 1, color: disabled ? '#555555' : (act ? '#ffff55' : '#ffffff'), shadow: null, align: 'center' });
   }
   // element colours
-  GFX.text(ctx, 'ЦВЕТ ЭЛЕМЕНТА:', 477, 146, { font: 2, color: '#ffff55', shadow: null });
+  GFX.text(ctx, 'ЦВЕТ ЭЛЕМЕНТА:', 477, 146, { font: 1, color: '#ffff55', shadow: null });
   const elemAllowed = (e) => ed.level === 2 || (ed.level === 1 ? (e === 2 || e === 3) : e === 3);
   for (let e = 0; e < 5; e++) {
     const r = COLOR_BTN[e]; const hov = UI.inRect(mouse.x, mouse.y, r); const act = ed.brush.e === e; const ok = elemAllowed(e);
@@ -797,7 +836,7 @@ function drawEditor() {
     ctx.fillStyle = ok ? info.color : '#444444';
     if (info.kind === 'OR') { ctx.beginPath(); ctx.arc(r[0] + 15, r[1] + 10, 6, 0, Math.PI * 2); ctx.fill(); }
     else ctx.fillRect(r[0] + 8, r[1] + 4, 14, 12);
-    GFX.text(ctx, ['И1', 'ОР1', 'ОР2', 'ОБ', 'И2'][e], r[0] + 15, r[1] + 19, { font: 2, color: ok ? (act ? '#ffff55' : '#ffffff') : '#555555', shadow: null, align: 'center' });
+    GFX.text(ctx, ['И1', 'ОР1', 'ОР2', 'ОБ', 'И2'][e], r[0] + 15, r[1] + 19, { font: 1, color: ok ? (act ? '#ffff55' : '#ffffff') : '#555555', shadow: null, align: 'center' });
   }
   // КРОМЕ
   {
@@ -810,7 +849,7 @@ function drawEditor() {
     const r = BORDER_BTN[b]; const ok = ed.level === 2; const card = ed.cards[ed.sel]; const act = card && card.border === b;
     UI.rect(ctx, r[0], r[1], r[2], r[3], ok ? BORDER_COLORS[b] : '#333333', act ? '#ffffff' : '#00aaaa', act ? 2 : 1);
   }
-  GFX.text(ctx, 'РАМКА КАРТЫ', 477, 212, { font: 2, color: ed.level === 2 ? '#ffff55' : '#555555', shadow: null, maxChars: 20 });
+  GFX.text(ctx, 'РАМКА КАРТЫ', 477, 212, { font: 1, color: ed.level === 2 ? '#ffff55' : '#555555', shadow: null, maxChars: 20 });
   // mode buttons
   for (let m = 0; m < 3; m++) {
     const r = MODE_BTN[m];
@@ -825,7 +864,7 @@ function drawEditor() {
     ? 'Клик по клетке:\nпоставить символ.\nПовторный - стереть'
     : (ed.mode === 'insert' ? 'Клик по карте:\nвставить копию\nперед ней (до 9).' : 'Клик по карте:\nудалить её\n(минимум 1 карта).'));
   const lines = GFX.wrapText(helpText, 154, 1).slice(0, 3);
-  lines.forEach((l, i) => GFX.text(ctx, l, 477, 313 + i * 8, { font: 2, color: ed.msg ? '#55ff55' : '#aaaaaa', shadow: null, maxChars: 19 }));
+  lines.forEach((l, i) => GFX.text(ctx, l, 477, 312 + i * 9, { font: 1, color: ed.msg ? '#55ff55' : '#aaaaaa', shadow: null, maxChars: 19 }));
 }
 
 function elemAllowedInEditor(e) { return ed.level === 2 || (ed.level === 1 ? (e === 2 || e === 3) : e === 3); }
@@ -1007,10 +1046,10 @@ function drawPassportCard(x, y, slot, w = 184, h = 64) {
   UI.rect(ctx, x, y, w, h, '#000060', '#ffff55', 2);
   UI.rect(ctx, x + 3, y + 3, w - 6, h - 6, null, '#00aaaa', 1);
   GFX.drawSnakePreview(ctx, S.data.color, x + 8, y + 11, 3, 2);
-  UI.drawImg(ctx, ['novice', 'advanced', 'expert'][S.data.level] || 'novice', x + w - 24, y + 8);
+  UI.drawImg(ctx, ['novice', 'advanced', 'expert'][S.data.level] || 'novice', x + w - 22, y + 5);
   GFX.text(ctx, S.data.name.slice(0, 8), x + 60, y + 7, { font: 1, color: '#ffffff' });
-  GFX.text(ctx, `РЕЙТИНГ ${S.data.rating}`, x + 60, y + 19, { font: 2, color: '#55ffff', shadow: null, maxChars: 14 });
-  GFX.text(ctx, `КАРТ: ${S.data.cards.length}`, x + 60, y + 31, { font: 2, color: '#ffff55', shadow: null, maxChars: 14 });
+  GFX.text(ctx, `РЕЙТИНГ ${S.data.rating}`, x + 60, y + 19, { font: 1, color: '#55ffff', shadow: null, maxChars: 14 });
+  GFX.text(ctx, `КАРТ: ${S.data.cards.length}`, x + 60, y + 31, { font: 1, color: '#ffff55', shadow: null, maxChars: 14 });
   GFX.text(ctx, S.alive ? `ДЛИНА ${S.score}` : 'ВЫБЫЛА', x + 60, y + 43, { font: 1, color: S.alive ? '#55ff55' : '#ff5555' });
 }
 
@@ -1071,7 +1110,7 @@ function drawCardPanel() {
     if (r === card.headRow && c === card.headCol) { ctx.strokeStyle = '#ffff55'; ctx.lineWidth = 1; ctx.strokeRect(x + 0.5, y + 0.5, 15, 9); }
   }
   UI.rect(ctx, 488, 340, 148, 10, '#000060', '#00aaaa', 1);
-  GFX.text(ctx, label, 562, 341, { font: 2, color: '#ffff55', shadow: null, align: 'center', maxChars: 18 });
+  GFX.text(ctx, label, 562, 341, { font: 1, color: '#ffff55', shadow: null, align: 'center', maxChars: 18 });
 }
 
 function drawBattle() {
@@ -1151,9 +1190,9 @@ function drawBattle() {
       const S = E.snakes[winner]; const d = S.data;
       GFX.drawSnakePreview(ctx, d.color, 320 - 4 * 15 / 2, 118, 4, 2);
       GFX.text(ctx, d.name, 320, 133, { font: 1, color: '#ffffff', align: 'center' });
-      GFX.text(ctx, `ДЛИНА ${S.score}   РЕЙТИНГ: ${bt.before[winner]} -> ${d.rating}`, 320, 146, { font: 2, color: '#55ffff', shadow: null, align: 'center', maxChars: 40 });
+      GFX.text(ctx, `ДЛИНА ${S.score}   РЕЙТИНГ: ${bt.before[winner]} -> ${d.rating}`, 320, 146, { font: 1, color: '#55ffff', shadow: null, align: 'center', maxChars: 40 });
     } else {
-      GFX.text(ctx, `ЛУЧШАЯ ДЛИНА: ${f.bestScore}`, 320, 130, { font: 2, color: '#55ffff', shadow: null, align: 'center' });
+      GFX.text(ctx, `ЛУЧШАЯ ДЛИНА: ${f.bestScore}`, 320, 130, { font: 1, color: '#55ffff', shadow: null, align: 'center' });
     }
     let yy = 166;
     for (const s of E.activeSlots) {
@@ -1161,7 +1200,7 @@ function drawBattle() {
       GFX.text(ctx, `${d.name.slice(0, 8)}: ${S.score} (${bt.before[s]}->${d.rating})`, 320, yy, { font: 1, color: winner === s ? '#ffff55' : '#ffffff', align: 'center', maxChars: 38 });
       yy += 12;
     }
-    GFX.text(ctx, bt.E.endReason === 'time' ? 'ВРЕМЯ БОЯ ВЫШЛО' : (bt.E.endReason === 'elimination' ? 'ОСТАЛАСЬ ОДНА ЗМЕЯ' : 'БОЙ ОСТАНОВЛЕН'), 320, 240, { font: 2, color: '#aaaaaa', shadow: null, align: 'center' });
+    GFX.text(ctx, bt.E.endReason === 'time' ? 'ВРЕМЯ БОЯ ВЫШЛО' : (bt.E.endReason === 'elimination' ? 'ОСТАЛАСЬ ОДНА ЗМЕЯ' : 'БОЙ ОСТАНОВЛЕН'), 320, 240, { font: 1, color: '#aaaaaa', shadow: null, align: 'center' });
     GFX.text(ctx, 'ENTER / КЛИК - В ОСНОВНОЕ МЕНЮ', 320, 256, { font: 1, color: '#55ff55', align: 'center' });
   }
 }
@@ -1194,7 +1233,7 @@ function drawHelp() {
   if (ch) {
     ch.lines.forEach((l, i) => GFX.text(ctx, l, 25, 38 + i * 10.6, { font: 1, color: '#ffffff', shadow: null, maxChars: 74 }));
   } else GFX.text(ctx, 'ТЕКСТ РУКОВОДСТВА НЕ НАЙДЕН.', 320, 160, { font: 1, color: '#aaaaaa', align: 'center' });
-  GFX.text(ctx, `СТР. ${helpState.idx + 1} / ${helpState.chunks.length}`, 320, 300, { font: 2, color: '#55ffff', shadow: null, align: 'center' });
+  GFX.text(ctx, `СТР. ${helpState.idx + 1} / ${helpState.chunks.length}`, 320, 300, { font: 1, color: '#55ffff', shadow: null, align: 'center' });
   for (const [r, label, dis] of [[HELP_PREV, '< НАЗАД', helpState.idx <= 0], [HELP_MENU, 'МЕНЮ', false], [HELP_NEXT, 'ВПЕРЁД >', helpState.idx >= helpState.chunks.length - 1]]) {
     drawButton(r[0], r[1], r[2], r[3], label, { hover: UI.inRect(mouse.x, mouse.y, r), disabled: dis });
   }
@@ -1244,7 +1283,7 @@ function drawExit() {
   ctx.fillStyle = '#000000'; ctx.fillRect(0, 0, W, H);
   UI.rect(ctx, 3, 3, W - 6, H - 6, null, '#000000', 4);
   GFX.text(ctx, 'ВЫХОД...', 320, 130, { font: 1, color: '#ffff55', scale: 2, align: 'center' });
-  GFX.text(ctx, 'В ОРИГИНАЛЕ ЗДЕСЬ БЫЛ ВОЗВРАТ В DOS.', 320, 176, { font: 2, color: '#aaaaaa', shadow: null, align: 'center' });
+  GFX.text(ctx, 'В ОРИГИНАЛЕ ЗДЕСЬ БЫЛ ВОЗВРАТ В DOS.', 320, 176, { font: 1, color: '#aaaaaa', shadow: null, align: 'center' });
   GFX.text(ctx, 'НАЖМИТЕ ЛЮБУЮ КЛАВИШУ ИЛИ КЛИКНИТЕ, ЧТОБЫ ВЕРНУТЬСЯ В МЕНЮ.', 320, 196, { font: 1, color: '#55ffff', align: 'center', maxChars: 66 });
 }
 
